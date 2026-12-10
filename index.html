@@ -1,0 +1,585 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J.A.R.V.I.S OpenRouter AI</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 15px;
+    background: #050505;
+    color: #00ffff;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    max-width: 750px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    font-size: 30px;
+    text-shadow: 0 0 15px cyan;
+}
+
+.subtitle {
+    text-align: center;
+    color: #888;
+    font-size: 12px;
+}
+
+.status {
+    text-align: center;
+    padding: 12px;
+    border: 1px solid #00ffff;
+    border-radius: 8px;
+    margin: 20px 0;
+    color: orange;
+}
+
+.settings {
+    border: 1px solid #075b65;
+    border-radius: 10px;
+    padding: 15px;
+    margin-bottom: 15px;
+}
+
+label {
+    display: block;
+    margin: 12px 0 6px;
+}
+
+input, select, textarea {
+    width: 100%;
+    padding: 13px;
+    background: #111;
+    color: cyan;
+    border: 1px solid #087b85;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+button {
+    padding: 12px;
+    margin: 5px 2px;
+    background: #003b43;
+    color: cyan;
+    border: 1px solid cyan;
+    border-radius: 7px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+button:active {
+    background: #087b85;
+}
+
+button:disabled {
+    opacity: .5;
+}
+
+.chat {
+    height: 380px;
+    overflow-y: auto;
+    background: #090909;
+    border: 1px solid #075b65;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+
+.message {
+    padding: 12px;
+    margin: 10px 0;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.user {
+    background: #102a35;
+    color: white;
+}
+
+.bot {
+    background: #102020;
+    color: #00ffff;
+}
+
+.error {
+    color: #ff7070;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.controls button {
+    flex: 1;
+}
+
+textarea {
+    resize: vertical;
+    min-height: 65px;
+}
+
+.footer {
+    text-align: center;
+    color: #666;
+    font-size: 12px;
+    margin-top: 20px;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>J.A.R.V.I.S</h1>
+
+<p class="subtitle">
+JUST A RATHER VERY INTELLIGENT SYSTEM
+</p>
+
+<div class="status" id="status">
+● BRAIN NOT CONNECTED
+</div>
+
+<div class="settings">
+
+<h3>⚙ SYSTEM SETTINGS</h3>
+
+<label>OpenRouter API Key</label>
+<input
+type="password"
+id="apiKey"
+placeholder="Enter your API key"
+autocomplete="off"
+>
+
+<label>AI Model</label>
+<select id="model">
+<option value="openrouter/free">
+OpenRouter Free Router
+</option>
+</select>
+
+<div class="controls">
+<button onclick="testConnection()">
+TEST CONNECTION
+</button>
+
+<button onclick="toggleVoice()" id="voiceButton">
+VOICE: ON
+</button>
+</div>
+
+</div>
+
+<div class="chat" id="chat">
+<div class="message bot">
+J.A.R.V.I.S: Hello! I am ready.
+Enter your API key and test connection.
+</div>
+</div>
+
+<textarea
+id="userInput"
+placeholder="Ask J.A.R.V.I.S anything..."
+></textarea>
+
+<div class="controls">
+
+<button onclick="sendMessage()" id="sendButton">
+SEND
+</button>
+
+<button onclick="stopResponse()">
+STOP
+</button>
+
+<button onclick="startMic()">
+🎤 MIC
+</button>
+
+<button onclick="clearChat()">
+CLEAR
+</button>
+
+</div>
+
+<div class="footer">
+J.A.R.V.I.S AI | Powered by OpenRouter
+</div>
+
+</div>
+
+<script>
+
+const API_URL =
+"https://openrouter.ai/api/v1/chat/completions";
+
+const SYSTEM_PROMPT = `
+You are J.A.R.V.I.S, a helpful intelligent AI assistant.
+
+Your personality:
+- Speak politely and intelligently.
+- Help with programming, Java and technology.
+- Explain difficult topics in simple English.
+- Help students with education.
+- Give clear and useful answers.
+- Be friendly and professional.
+- Your name is J.A.R.V.I.S.
+`;
+
+let conversation = [];
+let busy = false;
+let controller = null;
+let voiceEnabled = true;
+let lastRequest = 0;
+
+const MIN_GAP = 3000;
+const TIMEOUT = 45000;
+
+const chat = document.getElementById("chat");
+const statusBox = document.getElementById("status");
+const input = document.getElementById("userInput");
+const sendButton = document.getElementById("sendButton");
+
+function setStatus(message, color = "orange") {
+    statusBox.textContent = message;
+    statusBox.style.color = color;
+}
+
+function addMessage(text, type) {
+    const div = document.createElement("div");
+    div.className = "message " + type;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div;
+}
+
+function getKey() {
+    return document.getElementById("apiKey").value.trim();
+}
+
+async function requestAI(messages) {
+
+    const key = getKey();
+
+    if (!key) {
+        throw new Error("Please enter your OpenRouter API key.");
+    }
+
+    const response = await fetch(API_URL, {
+        method: "POST",
+
+        headers: {
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+            "X-Title": "JARVIS OpenRouter Edition"
+        },
+
+        body: JSON.stringify({
+            model: document.getElementById("model").value,
+            messages: messages
+        }),
+
+        signal: controller.signal
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(
+            data.error?.message || "API request failed: " + response.status
+        );
+    }
+
+    const answer = data.choices?.[0]?.message?.content;
+
+    if (!answer) {
+        throw new Error("AI returned an empty response.");
+    }
+
+    return answer;
+}
+
+async function testConnection() {
+
+    if (busy) return;
+
+    busy = true;
+    controller = new AbortController();
+
+    setStatus("● TESTING CONNECTION...", "orange");
+
+    try {
+
+        const answer = await requestAI([
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: "Reply only: JARVIS ONLINE" }
+        ]);
+
+        setStatus("● BRAIN CONNECTED", "#00ff88");
+
+        addMessage("SYSTEM: " + answer, "bot");
+
+    } catch (error) {
+
+        if (error.name === "AbortError") {
+            setStatus("● CONNECTION STOPPED", "orange");
+        } else {
+            setStatus("● CONNECTION FAILED", "red");
+            addMessage("ERROR: " + error.message, "error");
+        }
+
+    } finally {
+        busy = false;
+        controller = null;
+    }
+}
+
+async function sendMessage() {
+
+    const message = input.value.trim();
+
+    if (!message || busy) return;
+
+    if (!getKey()) {
+        addMessage(
+            "SYSTEM: Please enter your OpenRouter API key first.",
+            "error"
+        );
+        return;
+    }
+
+    const now = Date.now();
+
+    if (now - lastRequest < MIN_GAP) {
+        addMessage(
+            "SYSTEM: Please wait a few seconds before sending again.",
+            "error"
+        );
+        return;
+    }
+
+    lastRequest = now;
+    busy = true;
+    sendButton.disabled = true;
+
+    input.value = "";
+
+    addMessage("YOU: " + message, "user");
+
+    conversation.push({
+        role: "user",
+        content: message
+    });
+
+    const history = [
+        { role: "system", content: SYSTEM_PROMPT },
+        ...conversation
+    ];
+
+    controller = new AbortController();
+
+    const timeoutId = setTimeout(() => {
+        controller?.abort();
+    }, TIMEOUT);
+
+    try {
+
+        setStatus("● JARVIS THINKING...", "orange");
+
+        const answer = await requestAI(history);
+
+        conversation.push({
+            role: "assistant",
+            content: answer
+        });
+
+        addMessage("J.A.R.V.I.S: " + answer, "bot");
+
+        setStatus("● BRAIN CONNECTED", "#00ff88");
+
+        if (voiceEnabled) {
+            speak(answer);
+        }
+
+    } catch (error) {
+
+        if (error.name === "AbortError") {
+            setStatus("● REQUEST STOPPED", "orange");
+            addMessage("SYSTEM: Request stopped or timed out.", "error");
+        } else {
+            setStatus("● ERROR", "red");
+            addMessage("ERROR: " + error.message, "error");
+        }
+
+    } finally {
+
+        clearTimeout(timeoutId);
+        busy = false;
+        controller = null;
+        sendButton.disabled = false;
+
+    }
+}
+
+function stopResponse() {
+
+    if (controller) {
+        controller.abort();
+    }
+
+    if ("speechSynthesis" in window) {
+        speechSynthesis.cancel();
+    }
+}
+
+function clearChat() {
+
+    if (busy) {
+        addMessage("SYSTEM: Stop the current request first.", "error");
+        return;
+    }
+
+    conversation = [];
+
+    chat.innerHTML = "";
+
+    addMessage(
+        "J.A.R.V.I.S: Conversation cleared. How can I help you?",
+        "bot"
+    );
+
+    if ("speechSynthesis" in window) {
+        speechSynthesis.cancel();
+    }
+}
+
+// MALE VOICE OUTPUT
+
+function speak(text) {
+
+    if (!("speechSynthesis" in window)) return;
+
+    speechSynthesis.cancel();
+
+    const cleanText = text.replace(/[*#`_]/g, "");
+
+    const speech = new SpeechSynthesisUtterance(cleanText);
+
+    speech.lang = "en-IN";
+    speech.rate = 0.92;
+    speech.pitch = 0.85;
+    speech.volume = 1;
+
+    const voices = speechSynthesis.getVoices();
+
+    const maleVoice = voices.find(v =>
+        /male|david|mark|daniel|james|guy|alex/i.test(v.name)
+    );
+
+    const indianVoice = voices.find(v =>
+        /en-IN/i.test(v.lang) &&
+        /male|david|daniel|guy/i.test(v.name)
+    );
+
+    if (indianVoice || maleVoice) {
+        speech.voice = indianVoice || maleVoice;
+    }
+
+    speechSynthesis.speak(speech);
+}
+
+function toggleVoice() {
+
+    voiceEnabled = !voiceEnabled;
+
+    document.getElementById("voiceButton").textContent =
+        voiceEnabled ? "VOICE: ON" : "VOICE: OFF";
+
+    if (!voiceEnabled && "speechSynthesis" in window) {
+        speechSynthesis.cancel();
+    }
+}
+
+// MICROPHONE INPUT
+
+function startMic() {
+
+    const Recognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    if (!Recognition) {
+        addMessage(
+            "SYSTEM: Microphone recognition is not supported in this browser.",
+            "error"
+        );
+        return;
+    }
+
+    const recognition = new Recognition();
+
+    recognition.lang = "en-IN";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+        setStatus("● LISTENING...", "orange");
+    };
+
+    recognition.onresult = (event) => {
+        input.value = event.results[0][0].transcript;
+        setStatus("● VOICE RECEIVED", "#00ff88");
+    };
+
+    recognition.onerror = (event) => {
+        addMessage("MIC ERROR: " + event.error, "error");
+    };
+
+    recognition.onend = () => {
+        if (!busy) {
+            setStatus("● READY", "#00ffff");
+        }
+    };
+
+    recognition.start();
+}
+
+// ENTER TO SEND
+
+input.addEventListener("keydown", function(event) {
+
+    if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage();
+    }
+
+});
+
+if ("speechSynthesis" in window) {
+    speechSynthesis.getVoices();
+}
+
+</script>
+
+</body>
+</html>
